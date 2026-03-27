@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pickWord } from './data/wordPool';
 import {
   advanceGame,
   createGameState,
@@ -10,16 +11,27 @@ import {
   getTickIntervalMs,
 } from './game/engine';
 import { loadBestScore, saveBestScore } from './game/storage';
+import { createRun, finishRun, sendWordEaten } from './services/api';
+import {
+  subscribeRunStream,
+  type ImageGeneratedEvent,
+  type LineGeneratedEvent,
+} from './services/sse';
 
 const CELL_SIZE = 20;
 const BOARD_SIZE = DEFAULT_GRID_SIZE * CELL_SIZE;
+const THEMES = ['Mixed Dreams', '秋天的回忆', '童话', 'Sci-Fi'];
 
 function createIdleState(bestScore: number, speedMode: SpeedMode): GameState {
   const seeded = createGameState({ bestScore, speedMode });
   return { ...seeded, status: 'idle' };
 }
 
-function drawGame(ctx: CanvasRenderingContext2D, state: GameState) {
+function drawGame(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  foodWord: string,
+) {
   ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
   ctx.fillStyle = '#f8fbff';
@@ -54,36 +66,85 @@ function drawGame(ctx: CanvasRenderingContext2D, state: GameState) {
   ctx.beginPath();
   ctx.arc(fx, fy, radius, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.fillStyle = '#2f66f1';
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(foodWord, fx, fy - radius - 2);
 }
 
 export default function App() {
-  const best = loadBestScore();
   const [speedMode, setSpeedMode] = useState<SpeedMode>('fixed');
+  const [theme, setTheme] = useState<string>(THEMES[0]);
   const [gameState, setGameState] = useState<GameState>(() =>
-    createIdleState(best, 'fixed'),
+    createIdleState(loadBestScore(), 'fixed'),
   );
+  const [currentWord, setCurrentWord] = useState<string>(() => pickWord());
+  const [runId, setRunId] = useState<string | null>(null);
+  const [poemLines, setPoemLines] = useState<LineGeneratedEvent[]>([]);
+  const [imageCards, setImageCards] = useState<ImageGeneratedEvent[]>([]);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [aiMessages, setAiMessages] = useState<string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastScoreRef = useRef(0);
+  const currentWordRef = useRef(currentWord);
+  const finalizedRuns = useRef(new Set<string>());
 
   const intervalMs = useMemo(
     () => getTickIntervalMs(speedMode, gameState.score),
     [speedMode, gameState.score],
   );
 
+  useEffect(() => {
+    currentWordRef.current = currentWord;
+  }, [currentWord]);
+
+  const resetAiPanel = useCallback(() => {
+    setPoemLines([]);
+    setImageCards([]);
+    setAiMessages([]);
+    setShareUrl(null);
+  }, []);
+
+  const beginRun = useCallback(async () => {
+    try {
+      const result = await createRun(theme);
+      setRunId(result.runId);
+    } catch (error) {
+      setAiMessages((prev) => [
+        ...prev,
+        `Run create failed: ${formatError(error)}`,
+      ]);
+      setRunId(null);
+    }
+  }, [theme]);
+
+  const bootGame = useCallback(() => {
+    setRunId(null);
+    resetAiPanel();
+    lastScoreRef.current = 0;
+    setCurrentWord(pickWord());
+    setGameState((prev) =>
+      createGameState({ bestScore: prev.bestScore, speedMode }),
+    );
+    void beginRun();
+  }, [beginRun, resetAiPanel, speedMode]);
+
   const applyDirection = useCallback((direction: Direction) => {
     setGameState((prev) => requestDirection(prev, direction));
   }, []);
 
   const startGame = useCallback(() => {
-    setGameState((prev) =>
-      createGameState({ bestScore: prev.bestScore, speedMode }),
-    );
-  }, [speedMode]);
+    if (gameState.status === 'running') {
+      return;
+    }
+    bootGame();
+  }, [bootGame, gameState.status]);
 
   const restartGame = useCallback(() => {
-    setGameState((prev) =>
-      createGameState({ bestScore: prev.bestScore, speedMode }),
-    );
-  }, [speedMode]);
+    bootGame();
+  }, [bootGame]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -138,12 +199,90 @@ export default function App() {
     const context = canvas.getContext('2d');
     if (!context) return;
 
-    drawGame(context, gameState);
-  }, [gameState]);
+    drawGame(context, gameState, currentWord);
+  }, [gameState, currentWord]);
 
   useEffect(() => {
     setGameState((prev) => ({ ...prev, speedMode }));
   }, [speedMode]);
+
+  useEffect(() => {
+    const prevScore = lastScoreRef.current;
+    if (gameState.score <= prevScore) {
+      lastScoreRef.current = gameState.score;
+      return;
+    }
+
+    const eatenWord = currentWordRef.current;
+    const nextWord = pickWord();
+    setCurrentWord(nextWord);
+
+    if (runId) {
+      void sendWordEaten({
+        runId,
+        word: eatenWord,
+        index: gameState.score,
+        score: gameState.score,
+      }).catch((error) => {
+        setAiMessages((prev) => [
+          ...prev,
+          `Send event failed: ${formatError(error)}`,
+        ]);
+      });
+    }
+
+    lastScoreRef.current = gameState.score;
+  }, [gameState.score, runId]);
+
+  useEffect(() => {
+    if (!runId) {
+      return;
+    }
+
+    return subscribeRunStream(runId, {
+      onLine: (line) => {
+        setPoemLines((prev) => {
+          if (prev.some((item) => item.id === line.id)) {
+            return prev;
+          }
+          return [...prev, line];
+        });
+      },
+      onImage: (image) => {
+        setImageCards((prev) => {
+          if (prev.some((item) => item.id === image.id)) {
+            return prev;
+          }
+          return [...prev, image];
+        });
+      },
+      onError: (event) => {
+        setAiMessages((prev) => [...prev, event.message]);
+      },
+    });
+  }, [runId]);
+
+  useEffect(() => {
+    if (gameState.status !== 'gameover' || !runId) {
+      return;
+    }
+
+    if (finalizedRuns.current.has(runId)) {
+      return;
+    }
+    finalizedRuns.current.add(runId);
+
+    void finishRun(runId, gameState.score)
+      .then((result) => {
+        setShareUrl(result.shareUrl);
+      })
+      .catch((error) => {
+        setAiMessages((prev) => [
+          ...prev,
+          `Finish run failed: ${formatError(error)}`,
+        ]);
+      });
+  }, [gameState.score, gameState.status, runId]);
 
   const statusText =
     gameState.status === 'idle'
@@ -157,7 +296,7 @@ export default function App() {
       <section className="game-card">
         <header className="header">
           <h1>Snake</h1>
-          <p>Use arrow keys or touch buttons to guide the snake.</p>
+          <p>Eat mixed-language words, paint images, and co-write a poem.</p>
         </header>
 
         <div className="game-layout">
@@ -172,9 +311,27 @@ export default function App() {
           </div>
 
           <aside className="panel">
+            <label className="field-label" htmlFor="theme">
+              Theme
+            </label>
+            <select
+              id="theme"
+              className="theme-select"
+              value={theme}
+              onChange={(event) => setTheme(event.target.value)}
+              disabled={gameState.status === 'running'}
+            >
+              {THEMES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+
             <p className="status">Status: {statusText}</p>
             <p className="score">Score: {gameState.score}</p>
             <p className="score">Best: {gameState.bestScore}</p>
+            <p className="target-word">Target Word: {currentWord}</p>
 
             <div className="controls">
               <button
@@ -223,8 +380,60 @@ export default function App() {
               </div>
             </div>
           </aside>
+
+          <aside className="ai-panel">
+            <h2>Poem Puzzle</h2>
+            <ul className="poem-list">
+              {poemLines.length === 0 ? (
+                <li className="placeholder">Waiting for first line...</li>
+              ) : (
+                poemLines.map((line) => (
+                  <li key={line.id}>
+                    <span className="idx">#{line.eventIndex}</span> {line.lineText}
+                  </li>
+                ))
+              )}
+            </ul>
+
+            <h3>Mini Artworks</h3>
+            <div className="art-grid">
+              {imageCards.length === 0 ? (
+                <p className="placeholder">Every 3 words unlocks one image.</p>
+              ) : (
+                imageCards.map((card) => (
+                  <figure key={card.id} className="art-card">
+                    <img src={card.imageUrl} alt={`AI art ${card.toEventIndex}`} />
+                    <figcaption>
+                      Words {card.fromEventIndex}-{card.toEventIndex}
+                    </figcaption>
+                  </figure>
+                ))
+              )}
+            </div>
+
+            {shareUrl ? (
+              <p className="share-link">
+                Share: <a href={shareUrl}>{shareUrl}</a>
+              </p>
+            ) : null}
+
+            {aiMessages.length > 0 ? (
+              <ul className="error-list">
+                {aiMessages.map((msg, idx) => (
+                  <li key={`${msg}-${idx}`}>{msg}</li>
+                ))}
+              </ul>
+            ) : null}
+          </aside>
         </div>
       </section>
     </main>
   );
+}
+
+function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return 'Unknown error';
 }

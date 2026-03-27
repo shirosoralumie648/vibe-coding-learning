@@ -1,5 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { vi } from 'vitest';
 import App from './App';
+
+vi.mock('./services/api', () => ({
+  createRun: vi.fn(async () => ({ runId: 'run-test' })),
+  sendWordEaten: vi.fn(async () => undefined),
+  finishRun: vi.fn(async () => ({ shareId: 'share-1', shareUrl: '/share/share-1' })),
+}));
+
+vi.mock('./services/sse', () => ({
+  subscribeRunStream: vi.fn(() => () => undefined),
+}));
 
 describe('Snake App', () => {
   it('renders title and key controls', () => {
@@ -11,11 +22,13 @@ describe('Snake App', () => {
     expect(screen.getByRole('button', { name: /^dynamic$/i })).toBeInTheDocument();
   });
 
-  it('starts game and updates status', () => {
+  it('starts game and updates status', async () => {
     render(<App />);
     expect(screen.getByText(/status:\s*idle/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
-    expect(screen.getByText(/status:\s*running/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/status:\s*running/i)).toBeInTheDocument();
+    });
   });
 
   it('renders score and best score panels', () => {

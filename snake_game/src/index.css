@@ -59,7 +59,7 @@ body {
   margin-top: 20px;
   display: flex;
   gap: 24px;
-  align-items: flex-start;
+  align-items: stretch;
 }
 
 .board-wrap {
@@ -76,16 +76,55 @@ body {
 }
 
 .panel {
-  flex: 1;
-  min-width: 240px;
+  flex: 0 0 250px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+.ai-panel {
+  flex: 1;
+  min-width: 280px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f9fbff;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-panel h2,
+.ai-panel h3 {
+  margin: 0;
+}
+
+.field-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.theme-select {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  background: #fff;
+  color: var(--ink);
+}
+
 .status,
 .score {
   margin: 0;
+}
+
+.target-word {
+  margin: 0;
+  font-weight: 700;
+  color: #2f66f1;
 }
 
 .controls,
@@ -145,6 +184,65 @@ button:disabled {
   width: 56px;
 }
 
+.poem-list,
+.error-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.poem-list li,
+.error-list li {
+  font-size: 0.92rem;
+}
+
+.idx {
+  display: inline-block;
+  min-width: 28px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.placeholder {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.art-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.art-card {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.art-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+}
+
+.art-card figcaption {
+  padding: 6px 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.share-link {
+  margin: 0;
+  font-size: 0.9rem;
+  word-break: break-all;
+}
+
 @media (max-width: 920px) {
   .game-layout {
     flex-direction: column;
@@ -153,7 +251,12 @@ button:disabled {
 
   .panel {
     width: 100%;
-    max-width: 420px;
+    max-width: 460px;
+  }
+
+  .ai-panel {
+    width: 100%;
+    max-width: 460px;
   }
 }
 
