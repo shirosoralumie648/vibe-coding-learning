@@ -17,8 +17,21 @@ interface ImagesApiResult {
   }>;
 }
 
+export function normalizeBaseUrl(rawBase: string): string {
+  return rawBase.replace(/\/+$/, '');
+}
+
+export function buildOpenAiUrl(baseUrl: string, endpoint: string): string {
+  const base = normalizeBaseUrl(baseUrl);
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  return `${base}${path}`;
+}
+
 export class OpenAiClient {
-  constructor(private readonly apiKey: string = config.openAiApiKey) {}
+  constructor(
+    private readonly apiKey: string = config.openAiApiKey,
+    private readonly baseUrl: string = config.openAiBaseUrl,
+  ) {}
 
   async generateLine(prompt: string): Promise<string> {
     const payload = {
@@ -27,7 +40,7 @@ export class OpenAiClient {
     };
 
     const response = await this.request<ResponsesApiResult>(
-      'https://api.openai.com/v1/responses',
+      buildOpenAiUrl(this.baseUrl, '/responses'),
       payload,
     );
 
@@ -57,7 +70,7 @@ export class OpenAiClient {
     };
 
     const response = await this.request<ImagesApiResult>(
-      'https://api.openai.com/v1/images/generations',
+      buildOpenAiUrl(this.baseUrl, '/images/generations'),
       payload,
     );
 

@@ -1,3 +1,5 @@
+import { buildApiUrl, resolveApiBaseUrl } from './baseUrl';
+
 export interface LineGeneratedEvent {
   id: number;
   eventIndex: number;
@@ -26,11 +28,15 @@ interface SubscribeHandlers {
   onError: (event: GenerationErrorEvent) => void;
 }
 
+const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+
 export function subscribeRunStream(
   runId: string,
   handlers: SubscribeHandlers,
 ): () => void {
-  const source = new EventSource(`/api/runs/${runId}/stream`);
+  const source = new EventSource(
+    buildApiUrl(`/api/runs/${runId}/stream`, API_BASE_URL),
+  );
 
   source.addEventListener('line_generated', (raw) => {
     handlers.onLine(JSON.parse(raw.data) as LineGeneratedEvent);
