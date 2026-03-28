@@ -1,0 +1,21 @@
+.dashboard-shell,
+.dashboard-main {
+  display: grid;
+  gap: 16px;
+}
+
+.dashboard-header {
+  display: grid;
+  gap: 8px;
+}
+
+.dashboard-kicker,
+.dashboard-subtitle,
+.insights-empty,
+.metric-inline {
+  margin: 0;
+}
+
+.dashboard-title {
+  margin: 0;
+}

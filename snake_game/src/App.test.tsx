@@ -61,13 +61,14 @@ describe('Snake App', () => {
     vi.useRealTimers();
   });
 
-  it('renders title and key controls', () => {
+  it('renders the Semi dashboard shell', () => {
     render(<App />);
-    expect(screen.getByRole('heading', { name: /snake/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^start$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^restart$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^fixed$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^dynamic$/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /snake operations/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/run telemetry/i)).toBeInTheDocument();
+    expect(screen.getByText(/current mood/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/theme/i)).toBeInTheDocument();
   });
 
   it('starts game and updates status', async () => {

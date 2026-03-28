@@ -1,4 +1,6 @@
+import { Card } from '@douyinfe/semi-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
 import { pickWord } from './data/wordPool';
 import {
   advanceGame,
@@ -27,7 +29,7 @@ import { useMoodEngine } from './magic/useMoodEngine';
 
 const CELL_SIZE = 20;
 const BOARD_SIZE = DEFAULT_GRID_SIZE * CELL_SIZE;
-const THEMES = ['Mixed Dreams', '秋天的回忆', '童话', 'Sci-Fi'];
+const THEMES = THEME_OPTIONS.map((option) => option.value);
 const BOARD_BACKGROUND_BY_MOOD: Record<MoodType, string> = {
   night: '#111b30',
   storm: '#122a2b',
@@ -356,37 +358,37 @@ export default function App() {
       });
   }, [gameState.score, gameState.status, runId]);
 
-  const statusText =
-    gameState.status === 'idle'
-      ? 'Idle'
-      : gameState.status === 'running'
-        ? 'Running'
-        : 'Game Over';
+  const statusText = getStatusText(gameState.status);
 
   return (
-    <main
-      className={`app-shell ${activeMoodPreset?.backgroundClass ?? ''}`.trim()}
-    >
-      <section className="game-card">
-        <MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />
-
-        <header className="header">
-          <h1>Snake</h1>
-          <p>Eat mixed-language words, paint images, and co-write a poem.</p>
+    <main className="app-shell">
+      <section className="dashboard-shell">
+        <header className="dashboard-header">
+          <div>
+            <p className="dashboard-kicker">Game Data Cockpit</p>
+            <h1 className="dashboard-title">Snake Operations</h1>
+            <p className="dashboard-subtitle">
+              Drive the run, collect words, and watch generated output arrive as
+              live telemetry.
+            </p>
+          </div>
         </header>
 
-        <div className="game-layout">
-          <div className="board-wrap">
-            <canvas
-              ref={canvasRef}
-              width={BOARD_SIZE}
-              height={BOARD_SIZE}
-              className="game-board"
-              aria-label="Snake game board"
-            />
-          </div>
+        <section className="dashboard-main">
+          <Card className="board-card" title="Board">
+            <div className="board-wrap">
+              <MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />
+              <canvas
+                ref={canvasRef}
+                width={BOARD_SIZE}
+                height={BOARD_SIZE}
+                className="game-board"
+                aria-label="Snake game board"
+              />
+            </div>
+          </Card>
 
-          <aside className="panel">
+          <Card className="control-card" title="Control deck">
             <label className="field-label" htmlFor="theme">
               Theme
             </label>
@@ -403,6 +405,8 @@ export default function App() {
                 </option>
               ))}
             </select>
+
+            <p className="metric-inline">Current mood</p>
 
             <p className="status">Status: {statusText}</p>
             <p className="score">Score: {gameState.score}</p>
@@ -461,59 +465,14 @@ export default function App() {
                 </button>
               </div>
             </div>
-          </aside>
+          </Card>
 
-          <aside className="ai-panel">
-            <h2>Poem Puzzle</h2>
-            <ul className="poem-list">
-              {poemLines.length === 0 ? (
-                <li className="placeholder">Waiting for first line...</li>
-              ) : (
-                poemLines.map((line) => (
-                  <li key={line.id}>
-                    <span className="idx">#{line.eventIndex}</span> {line.lineText}
-                    {line.mood ? (
-                      <span className="mood-chip">{MOOD_PRESETS[line.mood].label}</span>
-                    ) : null}
-                  </li>
-                ))
-              )}
-            </ul>
-
-            <h3>Mini Artworks</h3>
-            <div className="art-grid">
-              {imageCards.length === 0 ? (
-                <p className="placeholder">Every 3 words unlocks one image.</p>
-              ) : (
-                imageCards.map((card) => (
-                  <figure key={card.id} className="art-card">
-                    <img src={card.imageUrl} alt={`AI art ${card.toEventIndex}`} />
-                    <figcaption>
-                      Words {card.fromEventIndex}-{card.toEventIndex}
-                      {card.mood ? (
-                        <span className="mood-chip">{MOOD_PRESETS[card.mood].label}</span>
-                      ) : null}
-                    </figcaption>
-                  </figure>
-                ))
-              )}
-            </div>
-
-            {shareUrl ? (
-              <p className="share-link">
-                Share: <a href={shareUrl}>{shareUrl}</a>
-              </p>
-            ) : null}
-
-            {aiMessages.length > 0 ? (
-              <ul className="error-list">
-                {aiMessages.map((msg, idx) => (
-                  <li key={`${msg}-${idx}`}>{msg}</li>
-                ))}
-              </ul>
-            ) : null}
-          </aside>
-        </div>
+          <Card className="insights-card" title="Run telemetry">
+            <p className="insights-empty">
+              No poem lines yet. Generated artwork appears every 3 words.
+            </p>
+          </Card>
+        </section>
       </section>
     </main>
   );
