@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from './App';
+
+const wordPoolState = vi.hoisted(() => ({ index: 0 }));
 
 vi.mock('./services/api', () => ({
   createRun: vi.fn(async () => ({ runId: 'run-test' })),
@@ -12,7 +14,53 @@ vi.mock('./services/sse', () => ({
   subscribeRunStream: vi.fn(() => () => undefined),
 }));
 
+vi.mock('./data/wordPool', () => {
+  const words = ['seed', '夜', 'moon', 'river', 'stone'];
+  return {
+    pickWord: vi.fn(() => {
+      const next = words[wordPoolState.index] ?? words[words.length - 1];
+      wordPoolState.index += 1;
+      return next;
+    }),
+  };
+});
+
+vi.mock('./game/engine', () => ({
+  DEFAULT_GRID_SIZE: 20,
+  createGameState: vi.fn(({ bestScore = 0, speedMode = 'fixed' }) => ({
+    gridSize: 20,
+    snake: [
+      { x: 2, y: 2 },
+      { x: 1, y: 2 },
+      { x: 0, y: 2 },
+    ],
+    food: { x: 6, y: 6 },
+    direction: 'right',
+    nextDirection: 'right',
+    status: 'running',
+    score: 0,
+    bestScore,
+    speedMode,
+  })),
+  requestDirection: vi.fn((state) => state),
+  getTickIntervalMs: vi.fn(() => 20),
+  advanceGame: vi.fn((state) => ({
+    ...state,
+    score: state.score + 1,
+    bestScore: Math.max(state.bestScore, state.score + 1),
+  })),
+}));
+
 describe('Snake App', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    wordPoolState.index = 0;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('renders title and key controls', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: /snake/i })).toBeInTheDocument();
@@ -25,10 +73,13 @@ describe('Snake App', () => {
   it('starts game and updates status', async () => {
     render(<App />);
     expect(screen.getByText(/status:\s*idle/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
-    await waitFor(() => {
-      expect(screen.getByText(/status:\s*running/i)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+      vi.advanceTimersByTime(25);
+      await Promise.resolve();
     });
+
+    expect(screen.getByText(/status:\s*running/i)).toBeInTheDocument();
   });
 
   it('renders score and best score panels', () => {
@@ -43,5 +94,37 @@ describe('Snake App', () => {
     expect(screen.getByRole('button', { name: '↓' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '←' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '→' })).toBeInTheDocument();
+  });
+
+  it('shows mood badge when a magic word is eaten', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+
+    await act(async () => {
+      vi.advanceTimersByTime(40);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/mood:/i)).toBeInTheDocument();
+    expect(screen.getByText(/moonlit night|night/i)).toBeInTheDocument();
+  });
+
+  it('auto clears mood after 10 seconds', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+
+    await act(async () => {
+      vi.advanceTimersByTime(40);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/mood:/i)).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(10100);
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/mood:/i)).not.toBeInTheDocument();
   });
 });

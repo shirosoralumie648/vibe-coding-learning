@@ -1,9 +1,11 @@
 import { buildApiUrl, resolveApiBaseUrl } from './baseUrl';
+import type { MoodType } from '../magic/magicWordsConfig';
 
 export interface LineGeneratedEvent {
   id: number;
   eventIndex: number;
   lineText: string;
+  mood?: MoodType | null;
   createdAt: number;
 }
 
@@ -13,6 +15,7 @@ export interface ImageGeneratedEvent {
   toEventIndex: number;
   imageUrl: string;
   prompt: string;
+  mood?: MoodType | null;
   createdAt: number;
 }
 

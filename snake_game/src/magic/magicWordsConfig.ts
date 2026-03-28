@@ -1,5 +1,7 @@
 export const MOOD_TYPES = ['night', 'storm', 'dream'] as const;
 
+export const MOOD_DURATION_MS = 10000;
+
 export type MoodType = (typeof MOOD_TYPES)[number];
 
 export const MAGIC_WORD_TO_MOOD: Record<string, MoodType> = {

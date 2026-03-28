@@ -1,4 +1,5 @@
 import { buildApiUrl, resolveApiBaseUrl } from './baseUrl';
+import type { MoodType } from '../magic/magicWordsConfig';
 
 export interface CreateRunResponse {
   runId: string;
@@ -28,11 +29,13 @@ export async function createRun(theme: string): Promise<CreateRunResponse> {
   return (await response.json()) as CreateRunResponse;
 }
 
-interface WordEatenPayload {
+export interface WordEatenPayload {
   runId: string;
   word: string;
   index: number;
   score: number;
+  mood?: MoodType;
+  moodExpiresAt?: number;
 }
 
 export async function sendWordEaten(payload: WordEatenPayload): Promise<void> {

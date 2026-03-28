@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { MoodType } from './magicWordsConfig';
+import { MOOD_DURATION_MS, type MoodType } from './magicWordsConfig';
 import {
   activateMood,
   getRemainingMoodMs,
@@ -33,7 +33,7 @@ export function useMoodEngine(): UseMoodEngineResult {
     }
 
     const now = Date.now();
-    setState(activateMood(now, mood, 10000));
+    setState(activateMood(now, mood, MOOD_DURATION_MS));
     return mood;
   }, []);
 

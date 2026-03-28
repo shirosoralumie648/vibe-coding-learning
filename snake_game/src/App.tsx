@@ -17,10 +17,32 @@ import {
   type ImageGeneratedEvent,
   type LineGeneratedEvent,
 } from './services/sse';
+import { MoodVfxLayer } from './magic/MoodVfxLayer';
+import {
+  MOOD_DURATION_MS,
+  MOOD_PRESETS,
+  type MoodType,
+} from './magic/magicWordsConfig';
+import { useMoodEngine } from './magic/useMoodEngine';
 
 const CELL_SIZE = 20;
 const BOARD_SIZE = DEFAULT_GRID_SIZE * CELL_SIZE;
 const THEMES = ['Mixed Dreams', '秋天的回忆', '童话', 'Sci-Fi'];
+const BOARD_BACKGROUND_BY_MOOD: Record<MoodType, string> = {
+  night: '#111b30',
+  storm: '#122a2b',
+  dream: '#2a1b3b',
+};
+const BOARD_GRID_BY_MOOD: Record<MoodType, string> = {
+  night: 'rgba(182, 201, 244, 0.35)',
+  storm: 'rgba(138, 220, 208, 0.28)',
+  dream: 'rgba(220, 173, 243, 0.33)',
+};
+const BOARD_WORD_COLOR_BY_MOOD: Record<MoodType, string> = {
+  night: '#d8e6ff',
+  storm: '#d5fffb',
+  dream: '#ffd7ef',
+};
 
 function createIdleState(bestScore: number, speedMode: SpeedMode): GameState {
   const seeded = createGameState({ bestScore, speedMode });
@@ -31,13 +53,15 @@ function drawGame(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   foodWord: string,
+  mood: MoodType | null,
 ) {
+  const preset = mood ? MOOD_PRESETS[mood] : null;
   ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
-  ctx.fillStyle = '#f8fbff';
+  ctx.fillStyle = mood ? BOARD_BACKGROUND_BY_MOOD[mood] : '#f8fbff';
   ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
-  ctx.strokeStyle = '#d8e1ef';
+  ctx.strokeStyle = mood ? BOARD_GRID_BY_MOOD[mood] : '#d8e1ef';
   ctx.lineWidth = 1;
   for (let x = 0; x <= BOARD_SIZE; x += CELL_SIZE) {
     ctx.beginPath();
@@ -52,14 +76,14 @@ function drawGame(
     ctx.stroke();
   }
 
-  ctx.fillStyle = '#13b46f';
+  ctx.fillStyle = preset?.snakeColor ?? '#13b46f';
   for (const segment of state.snake) {
     const px = segment.x * CELL_SIZE + 1;
     const py = segment.y * CELL_SIZE + 1;
     ctx.fillRect(px, py, CELL_SIZE - 2, CELL_SIZE - 2);
   }
 
-  ctx.fillStyle = '#ee5566';
+  ctx.fillStyle = preset?.foodColor ?? '#ee5566';
   const fx = state.food.x * CELL_SIZE + CELL_SIZE / 2;
   const fy = state.food.y * CELL_SIZE + CELL_SIZE / 2;
   const radius = CELL_SIZE * 0.35;
@@ -67,7 +91,7 @@ function drawGame(
   ctx.arc(fx, fy, radius, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#2f66f1';
+  ctx.fillStyle = mood ? BOARD_WORD_COLOR_BY_MOOD[mood] : '#2f66f1';
   ctx.font = 'bold 12px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
@@ -89,7 +113,12 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastScoreRef = useRef(0);
   const currentWordRef = useRef(currentWord);
+  const activeMoodRef = useRef<MoodType | null>(null);
+  const moodExpiresAtRef = useRef<number | null>(null);
   const finalizedRuns = useRef(new Set<string>());
+  const { activeMood, expiresAt, remainingMs, activateFromWord, clearMood } =
+    useMoodEngine();
+  const activeMoodPreset = activeMood ? MOOD_PRESETS[activeMood] : null;
 
   const intervalMs = useMemo(
     () => getTickIntervalMs(speedMode, gameState.score),
@@ -99,6 +128,17 @@ export default function App() {
   useEffect(() => {
     currentWordRef.current = currentWord;
   }, [currentWord]);
+
+  useEffect(() => {
+    activeMoodRef.current = activeMood;
+    moodExpiresAtRef.current = expiresAt;
+  }, [activeMood, expiresAt]);
+
+  const clearMoodState = useCallback(() => {
+    clearMood();
+    activeMoodRef.current = null;
+    moodExpiresAtRef.current = null;
+  }, [clearMood]);
 
   const resetAiPanel = useCallback(() => {
     setPoemLines([]);
@@ -123,13 +163,14 @@ export default function App() {
   const bootGame = useCallback(() => {
     setRunId(null);
     resetAiPanel();
+    clearMoodState();
     lastScoreRef.current = 0;
     setCurrentWord(pickWord());
     setGameState((prev) =>
       createGameState({ bestScore: prev.bestScore, speedMode }),
     );
     void beginRun();
-  }, [beginRun, resetAiPanel, speedMode]);
+  }, [beginRun, clearMoodState, resetAiPanel, speedMode]);
 
   const applyDirection = useCallback((direction: Direction) => {
     setGameState((prev) => requestDirection(prev, direction));
@@ -145,6 +186,12 @@ export default function App() {
   const restartGame = useCallback(() => {
     bootGame();
   }, [bootGame]);
+
+  useEffect(() => {
+    if (gameState.status === 'gameover') {
+      clearMoodState();
+    }
+  }, [clearMoodState, gameState.status]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -199,8 +246,8 @@ export default function App() {
     const context = canvas.getContext('2d');
     if (!context) return;
 
-    drawGame(context, gameState, currentWord);
-  }, [gameState, currentWord]);
+    drawGame(context, gameState, currentWord, activeMood);
+  }, [activeMood, gameState, currentWord]);
 
   useEffect(() => {
     setGameState((prev) => ({ ...prev, speedMode }));
@@ -214,6 +261,29 @@ export default function App() {
     }
 
     const eatenWord = currentWordRef.current;
+    const now = Date.now();
+    const triggeredMood = activateFromWord(eatenWord);
+    let mood: MoodType | null = null;
+    let moodExpiresAt: number | null = null;
+
+    if (triggeredMood) {
+      mood = triggeredMood;
+      moodExpiresAt = now + MOOD_DURATION_MS;
+      activeMoodRef.current = triggeredMood;
+      moodExpiresAtRef.current = moodExpiresAt;
+    } else {
+      const existingMood = activeMoodRef.current;
+      const existingExpiresAt = moodExpiresAtRef.current;
+      if (
+        existingMood &&
+        existingExpiresAt !== null &&
+        existingExpiresAt > now
+      ) {
+        mood = existingMood;
+        moodExpiresAt = existingExpiresAt;
+      }
+    }
+
     const nextWord = pickWord();
     setCurrentWord(nextWord);
 
@@ -223,6 +293,8 @@ export default function App() {
         word: eatenWord,
         index: gameState.score,
         score: gameState.score,
+        mood: mood ?? undefined,
+        moodExpiresAt: moodExpiresAt ?? undefined,
       }).catch((error) => {
         setAiMessages((prev) => [
           ...prev,
@@ -232,7 +304,7 @@ export default function App() {
     }
 
     lastScoreRef.current = gameState.score;
-  }, [gameState.score, runId]);
+  }, [activateFromWord, gameState.score, runId]);
 
   useEffect(() => {
     if (!runId) {
@@ -292,8 +364,12 @@ export default function App() {
         : 'Game Over';
 
   return (
-    <main className="app-shell">
+    <main
+      className={`app-shell ${activeMoodPreset?.backgroundClass ?? ''}`.trim()}
+    >
       <section className="game-card">
+        <MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />
+
         <header className="header">
           <h1>Snake</h1>
           <p>Eat mixed-language words, paint images, and co-write a poem.</p>
@@ -332,6 +408,12 @@ export default function App() {
             <p className="score">Score: {gameState.score}</p>
             <p className="score">Best: {gameState.bestScore}</p>
             <p className="target-word">Target Word: {currentWord}</p>
+            {activeMoodPreset ? (
+              <p className="mood-badge">
+                Mood: {activeMoodPreset.label} ({Math.ceil(remainingMs / 1000)}
+                s)
+              </p>
+            ) : null}
 
             <div className="controls">
               <button
@@ -390,6 +472,9 @@ export default function App() {
                 poemLines.map((line) => (
                   <li key={line.id}>
                     <span className="idx">#{line.eventIndex}</span> {line.lineText}
+                    {line.mood ? (
+                      <span className="mood-chip">{MOOD_PRESETS[line.mood].label}</span>
+                    ) : null}
                   </li>
                 ))
               )}
@@ -405,6 +490,9 @@ export default function App() {
                     <img src={card.imageUrl} alt={`AI art ${card.toEventIndex}`} />
                     <figcaption>
                       Words {card.fromEventIndex}-{card.toEventIndex}
+                      {card.mood ? (
+                        <span className="mood-chip">{MOOD_PRESETS[card.mood].label}</span>
+                      ) : null}
                     </figcaption>
                   </figure>
                 ))

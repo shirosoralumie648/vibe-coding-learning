@@ -135,6 +135,17 @@ body {
   color: #2f66f1;
 }
 
+.mood-badge {
+  margin: 0;
+  width: fit-content;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(90deg, rgba(41, 89, 173, 0.94), rgba(111, 72, 182, 0.94));
+}
+
 .controls,
 .mode-switch {
   display: flex;
@@ -210,6 +221,17 @@ button:disabled {
   min-width: 28px;
   color: var(--muted);
   font-size: 0.8rem;
+}
+
+.mood-chip {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(90deg, #2f66f1, #7452c5);
 }
 
 .placeholder {
