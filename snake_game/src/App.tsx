@@ -4,6 +4,7 @@ import { DashboardMetrics } from './dashboard/DashboardMetrics';
 import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
 import { GameBoardCard } from './dashboard/GameBoardCard';
 import { GameControlPanel } from './dashboard/GameControlPanel';
+import { RunInsightsPanel } from './dashboard/RunInsightsPanel';
 import { pickWord } from './data/wordPool';
 import {
   advanceGame,
@@ -409,11 +410,12 @@ export default function App() {
             onDirection={applyDirection}
           />
 
-          <Card className="insights-card" title="Run telemetry">
-            <p className="insights-empty">
-              No poem lines yet. Generated artwork appears every 3 words.
-            </p>
-          </Card>
+          <RunInsightsPanel
+            poemLines={poemLines}
+            imageCards={imageCards}
+            shareUrl={shareUrl}
+            aiMessages={aiMessages}
+          />
         </section>
       </section>
     </main>

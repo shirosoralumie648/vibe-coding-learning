@@ -3,6 +3,19 @@ import { vi } from 'vitest';
 import App from './App';
 
 const wordPoolState = vi.hoisted(() => ({ index: 0 }));
+const sseState = vi.hoisted(() => ({
+  emit: (
+    _runId: string,
+    _handlers: {
+      onLine: (line: any) => void;
+      onImage: (image: any) => void;
+      onError: (event: any) => void;
+    },
+  ) => () => undefined,
+}));
+const subscribeRunStreamMock = vi.hoisted(() =>
+  vi.fn((runId: string, handlers: any) => sseState.emit(runId, handlers)),
+);
 
 vi.mock('./services/api', () => ({
   createRun: vi.fn(async () => ({ runId: 'run-test' })),
@@ -11,7 +24,7 @@ vi.mock('./services/api', () => ({
 }));
 
 vi.mock('./services/sse', () => ({
-  subscribeRunStream: vi.fn(() => () => undefined),
+  subscribeRunStream: subscribeRunStreamMock,
 }));
 
 vi.mock('./data/wordPool', () => {
@@ -55,6 +68,15 @@ describe('Snake App', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     wordPoolState.index = 0;
+    sseState.emit = (
+      _runId: string,
+      _handlers: {
+        onLine: (line: any) => void;
+        onImage: (image: any) => void;
+        onError: (event: any) => void;
+      },
+    ) => () => undefined;
+    subscribeRunStreamMock.mockClear();
   });
 
   afterEach(() => {
@@ -133,6 +155,46 @@ describe('Snake App', () => {
     expect(screen.getByRole('button', { name: '↓' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '←' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '→' })).toBeInTheDocument();
+  });
+
+  it('renders telemetry empty states before content arrives', () => {
+    render(<App />);
+
+    expect(screen.getByText(/no poem lines yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/generated artwork appears every 3 words/i),
+    ).toBeInTheDocument();
+  });
+
+  it('renders streamed telemetry poem lines, artwork, and error banners', async () => {
+    sseState.emit = (_runId, handlers) => {
+      handlers.onLine({
+        id: 'line-1',
+        eventIndex: 1,
+        lineText: 'Moon above the dashboard',
+        mood: 'night',
+      });
+      handlers.onImage({
+        id: 'image-1',
+        fromEventIndex: 1,
+        toEventIndex: 3,
+        imageUrl: '/art.png',
+        mood: 'night',
+      });
+      handlers.onError({ message: 'stream disconnected' });
+      return () => undefined;
+    };
+
+    render(<App />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/moon above the dashboard/i)).toBeInTheDocument();
+    expect(screen.getByAltText(/ai art 3/i)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/stream disconnected/i);
   });
 
   it('shows mood badge when a magic word is eaten', async () => {
