@@ -1,0 +1,429 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DashboardMetrics } from './dashboard/DashboardMetrics';
+import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
+import { GameBoardCard } from './dashboard/GameBoardCard';
+import { GameControlPanel } from './dashboard/GameControlPanel';
+import { RunInsightsPanel } from './dashboard/RunInsightsPanel';
+import { pickWord } from './data/wordPool';
+import {
+  advanceGame,
+  createGameState,
+  DEFAULT_GRID_SIZE,
+  requestDirection,
+  type Direction,
+  type GameState,
+  type SpeedMode,
+  getTickIntervalMs,
+} from './game/engine';
+import { loadBestScore, saveBestScore } from './game/storage';
+import { createRun, finishRun, sendWordEaten } from './services/api';
+import {
+  subscribeRunStream,
+  type ImageGeneratedEvent,
+  type LineGeneratedEvent,
+} from './services/sse';
+import { MoodVfxLayer } from './magic/MoodVfxLayer';
+import {
+  MOOD_DURATION_MS,
+  MOOD_PRESETS,
+  type MoodType,
+} from './magic/magicWordsConfig';
+import { useMoodEngine } from './magic/useMoodEngine';
+
+const CELL_SIZE = 20;
+const BOARD_SIZE = DEFAULT_GRID_SIZE * CELL_SIZE;
+const THEMES = THEME_OPTIONS.map((option) => option.value);
+const BOARD_BACKGROUND_BY_MOOD: Record<MoodType, string> = {
+  night: '#111b30',
+  storm: '#122a2b',
+  dream: '#2a1b3b',
+};
+const BOARD_GRID_BY_MOOD: Record<MoodType, string> = {
+  night: 'rgba(182, 201, 244, 0.35)',
+  storm: 'rgba(138, 220, 208, 0.28)',
+  dream: 'rgba(220, 173, 243, 0.33)',
+};
+const BOARD_WORD_COLOR_BY_MOOD: Record<MoodType, string> = {
+  night: '#d8e6ff',
+  storm: '#d5fffb',
+  dream: '#ffd7ef',
+};
+
+function createIdleState(bestScore: number, speedMode: SpeedMode): GameState {
+  const seeded = createGameState({ bestScore, speedMode });
+  return { ...seeded, status: 'idle' };
+}
+
+function drawGame(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  foodWord: string,
+  mood: MoodType | null,
+) {
+  const preset = mood ? MOOD_PRESETS[mood] : null;
+  ctx.clearRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+
+  ctx.fillStyle = mood ? BOARD_BACKGROUND_BY_MOOD[mood] : '#f8fbff';
+  ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
+
+  ctx.strokeStyle = mood ? BOARD_GRID_BY_MOOD[mood] : '#d8e1ef';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= BOARD_SIZE; x += CELL_SIZE) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, BOARD_SIZE);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= BOARD_SIZE; y += CELL_SIZE) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(BOARD_SIZE, y);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = preset?.snakeColor ?? '#13b46f';
+  for (const segment of state.snake) {
+    const px = segment.x * CELL_SIZE + 1;
+    const py = segment.y * CELL_SIZE + 1;
+    ctx.fillRect(px, py, CELL_SIZE - 2, CELL_SIZE - 2);
+  }
+
+  ctx.fillStyle = preset?.foodColor ?? '#ee5566';
+  const fx = state.food.x * CELL_SIZE + CELL_SIZE / 2;
+  const fy = state.food.y * CELL_SIZE + CELL_SIZE / 2;
+  const radius = CELL_SIZE * 0.35;
+  ctx.beginPath();
+  ctx.arc(fx, fy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = mood ? BOARD_WORD_COLOR_BY_MOOD[mood] : '#2f66f1';
+  ctx.font = 'bold 12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(foodWord, fx, fy - radius - 2);
+}
+
+export default function App() {
+  const [speedMode, setSpeedMode] = useState<SpeedMode>('fixed');
+  const [theme, setTheme] = useState<string>(THEMES[0]);
+  const [gameState, setGameState] = useState<GameState>(() =>
+    createIdleState(loadBestScore(), 'fixed'),
+  );
+  const [currentWord, setCurrentWord] = useState<string>(() => pickWord());
+  const [runId, setRunId] = useState<string | null>(null);
+  const [poemLines, setPoemLines] = useState<LineGeneratedEvent[]>([]);
+  const [imageCards, setImageCards] = useState<ImageGeneratedEvent[]>([]);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [aiMessages, setAiMessages] = useState<string[]>([]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastScoreRef = useRef(0);
+  const currentWordRef = useRef(currentWord);
+  const activeMoodRef = useRef<MoodType | null>(null);
+  const moodExpiresAtRef = useRef<number | null>(null);
+  const finalizedRuns = useRef(new Set<string>());
+  const { activeMood, expiresAt, remainingMs, activateFromWord, clearMood } =
+    useMoodEngine();
+  const activeMoodPreset = activeMood ? MOOD_PRESETS[activeMood] : null;
+
+  const intervalMs = useMemo(
+    () => getTickIntervalMs(speedMode, gameState.score),
+    [speedMode, gameState.score],
+  );
+
+  useEffect(() => {
+    currentWordRef.current = currentWord;
+  }, [currentWord]);
+
+  useEffect(() => {
+    activeMoodRef.current = activeMood;
+    moodExpiresAtRef.current = expiresAt;
+  }, [activeMood, expiresAt]);
+
+  const clearMoodState = useCallback(() => {
+    clearMood();
+    activeMoodRef.current = null;
+    moodExpiresAtRef.current = null;
+  }, [clearMood]);
+
+  const resetAiPanel = useCallback(() => {
+    setPoemLines([]);
+    setImageCards([]);
+    setAiMessages([]);
+    setShareUrl(null);
+  }, []);
+
+  const beginRun = useCallback(async () => {
+    try {
+      const result = await createRun(theme);
+      setRunId(result.runId);
+    } catch (error) {
+      setAiMessages((prev) => [
+        ...prev,
+        `Run create failed: ${formatError(error)}`,
+      ]);
+      setRunId(null);
+    }
+  }, [theme]);
+
+  const bootGame = useCallback(() => {
+    setRunId(null);
+    resetAiPanel();
+    clearMoodState();
+    lastScoreRef.current = 0;
+    setCurrentWord(pickWord());
+    setGameState((prev) =>
+      createGameState({ bestScore: prev.bestScore, speedMode }),
+    );
+    void beginRun();
+  }, [beginRun, clearMoodState, resetAiPanel, speedMode]);
+
+  const applyDirection = useCallback((direction: Direction) => {
+    setGameState((prev) => requestDirection(prev, direction));
+  }, []);
+
+  const startGame = useCallback(() => {
+    if (gameState.status === 'running') {
+      return;
+    }
+    bootGame();
+  }, [bootGame, gameState.status]);
+
+  const restartGame = useCallback(() => {
+    bootGame();
+  }, [bootGame]);
+
+  useEffect(() => {
+    if (gameState.status === 'gameover') {
+      clearMoodState();
+    }
+  }, [clearMoodState, gameState.status]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      switch (event.key) {
+        case 'ArrowUp':
+          event.preventDefault();
+          applyDirection('up');
+          break;
+        case 'ArrowDown':
+          event.preventDefault();
+          applyDirection('down');
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          applyDirection('left');
+          break;
+        case 'ArrowRight':
+          event.preventDefault();
+          applyDirection('right');
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [applyDirection]);
+
+  useEffect(() => {
+    if (gameState.status !== 'running') {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setGameState((prev) => {
+        const next = advanceGame(prev);
+        if (next.bestScore > prev.bestScore) {
+          saveBestScore(next.bestScore);
+        }
+        return next;
+      });
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [gameState.status, intervalMs]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    drawGame(context, gameState, currentWord, activeMood);
+  }, [activeMood, gameState, currentWord]);
+
+  useEffect(() => {
+    setGameState((prev) => ({ ...prev, speedMode }));
+  }, [speedMode]);
+
+  useEffect(() => {
+    const prevScore = lastScoreRef.current;
+    if (gameState.score <= prevScore) {
+      lastScoreRef.current = gameState.score;
+      return;
+    }
+
+    const eatenWord = currentWordRef.current;
+    const now = Date.now();
+    const triggeredMood = activateFromWord(eatenWord);
+    let mood: MoodType | null = null;
+    let moodExpiresAt: number | null = null;
+
+    if (triggeredMood) {
+      mood = triggeredMood;
+      moodExpiresAt = now + MOOD_DURATION_MS;
+      activeMoodRef.current = triggeredMood;
+      moodExpiresAtRef.current = moodExpiresAt;
+    } else {
+      const existingMood = activeMoodRef.current;
+      const existingExpiresAt = moodExpiresAtRef.current;
+      if (
+        existingMood &&
+        existingExpiresAt !== null &&
+        existingExpiresAt > now
+      ) {
+        mood = existingMood;
+        moodExpiresAt = existingExpiresAt;
+      }
+    }
+
+    const nextWord = pickWord();
+    setCurrentWord(nextWord);
+
+    if (runId) {
+      void sendWordEaten({
+        runId,
+        word: eatenWord,
+        index: gameState.score,
+        score: gameState.score,
+        mood: mood ?? undefined,
+        moodExpiresAt: moodExpiresAt ?? undefined,
+      }).catch((error) => {
+        setAiMessages((prev) => [
+          ...prev,
+          `Send event failed: ${formatError(error)}`,
+        ]);
+      });
+    }
+
+    lastScoreRef.current = gameState.score;
+  }, [activateFromWord, gameState.score, runId]);
+
+  useEffect(() => {
+    if (!runId) {
+      return;
+    }
+
+    return subscribeRunStream(runId, {
+      onLine: (line) => {
+        setPoemLines((prev) => {
+          if (prev.some((item) => item.id === line.id)) {
+            return prev;
+          }
+          return [...prev, line];
+        });
+      },
+      onImage: (image) => {
+        setImageCards((prev) => {
+          if (prev.some((item) => item.id === image.id)) {
+            return prev;
+          }
+          return [...prev, image];
+        });
+      },
+      onError: (event) => {
+        setAiMessages((prev) => [...prev, event.message]);
+      },
+    });
+  }, [runId]);
+
+  useEffect(() => {
+    if (gameState.status !== 'gameover' || !runId) {
+      return;
+    }
+
+    if (finalizedRuns.current.has(runId)) {
+      return;
+    }
+    finalizedRuns.current.add(runId);
+
+    void finishRun(runId, gameState.score)
+      .then((result) => {
+        setShareUrl(result.shareUrl);
+      })
+      .catch((error) => {
+        setAiMessages((prev) => [
+          ...prev,
+          `Finish run failed: ${formatError(error)}`,
+        ]);
+      });
+  }, [gameState.score, gameState.status, runId]);
+
+  const statusText = getStatusText(gameState.status);
+
+  return (
+    <main className="app-shell">
+      <section className="dashboard-shell">
+        <header className="dashboard-header">
+          <div>
+            <p className="dashboard-kicker">Game Data Cockpit</p>
+            <h1 className="dashboard-title">Snake Operations</h1>
+            <p className="dashboard-subtitle">
+              Drive the run, collect words, and watch generated output arrive as
+              live telemetry.
+            </p>
+          </div>
+        </header>
+
+        <DashboardMetrics
+          score={gameState.score}
+          bestScore={gameState.bestScore}
+          statusText={statusText}
+          activeMoodLabel={activeMoodPreset?.label ?? null}
+          remainingSeconds={Math.ceil(remainingMs / 1000)}
+          runId={runId}
+        />
+
+        <section className="dashboard-main">
+          <GameBoardCard
+            canvasRef={canvasRef}
+            boardSize={BOARD_SIZE}
+            theme={theme}
+            statusText={statusText}
+            currentWord={currentWord}
+            activeMoodLabel={activeMoodPreset?.label ?? null}
+            remainingSeconds={Math.ceil(remainingMs / 1000)}
+            overlay={<MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />}
+          />
+
+          <GameControlPanel
+            theme={theme}
+            speedMode={speedMode}
+            gameStatus={gameState.status}
+            onThemeChange={setTheme}
+            onSpeedModeChange={setSpeedMode}
+            onStart={startGame}
+            onRestart={restartGame}
+            onDirection={applyDirection}
+          />
+
+          <RunInsightsPanel
+            poemLines={poemLines}
+            imageCards={imageCards}
+            shareUrl={shareUrl}
+            aiMessages={aiMessages}
+          />
+        </section>
+      </section>
+    </main>
+  );
+}
+
+function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return 'Unknown error';
+}
