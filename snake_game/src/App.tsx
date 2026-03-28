@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardMetrics } from './dashboard/DashboardMetrics';
 import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
 import { GameBoardCard } from './dashboard/GameBoardCard';
+import { GameControlPanel } from './dashboard/GameControlPanel';
 import { pickWord } from './data/wordPool';
 import {
   advanceGame,
@@ -397,83 +398,16 @@ export default function App() {
             overlay={<MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />}
           />
 
-          <Card className="control-card" title="Control deck">
-            <label className="field-label" htmlFor="theme">
-              Theme
-            </label>
-            <select
-              id="theme"
-              className="theme-select"
-              value={theme}
-              onChange={(event) => setTheme(event.target.value)}
-              disabled={gameState.status === 'running'}
-            >
-              {THEMES.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-
-            <p className="metric-inline">Mood monitor</p>
-
-            <p className="status">Status: {statusText}</p>
-            <p className="score">Score: {gameState.score}</p>
-            <p className="score">Best: {gameState.bestScore}</p>
-            {activeMoodPreset ? (
-              <p className="mood-badge">
-                Mood: {activeMoodPreset.label} ({Math.ceil(remainingMs / 1000)}
-                s)
-              </p>
-            ) : null}
-
-            <div className="controls">
-              <button
-                type="button"
-                onClick={startGame}
-                disabled={gameState.status === 'running'}
-              >
-                Start
-              </button>
-              <button type="button" onClick={restartGame}>
-                Restart
-              </button>
-            </div>
-
-            <div className="mode-switch" role="group" aria-label="Speed mode">
-              <button
-                type="button"
-                className={speedMode === 'fixed' ? 'active' : ''}
-                onClick={() => setSpeedMode('fixed')}
-              >
-                Fixed
-              </button>
-              <button
-                type="button"
-                className={speedMode === 'dynamic' ? 'active' : ''}
-                onClick={() => setSpeedMode('dynamic')}
-              >
-                Dynamic
-              </button>
-            </div>
-
-            <div className="touch-pad" aria-label="Touch controls">
-              <button type="button" onClick={() => applyDirection('up')}>
-                ↑
-              </button>
-              <div className="touch-row">
-                <button type="button" onClick={() => applyDirection('left')}>
-                  ←
-                </button>
-                <button type="button" onClick={() => applyDirection('down')}>
-                  ↓
-                </button>
-                <button type="button" onClick={() => applyDirection('right')}>
-                  →
-                </button>
-              </div>
-            </div>
-          </Card>
+          <GameControlPanel
+            theme={theme}
+            speedMode={speedMode}
+            gameStatus={gameState.status}
+            onThemeChange={setTheme}
+            onSpeedModeChange={setSpeedMode}
+            onStart={startGame}
+            onRestart={restartGame}
+            onDirection={applyDirection}
+          />
 
           <Card className="insights-card" title="Run telemetry">
             <p className="insights-empty">

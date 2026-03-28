@@ -64,11 +64,11 @@ describe('Snake App', () => {
   it('renders the Semi dashboard shell', () => {
     render(<App />);
     expect(
-      screen.getByRole('heading', { name: /snake operations/i }),
+      screen.getByRole('heading', { level: 1, name: /snake operations/i }),
     ).toBeInTheDocument();
     expect(screen.getByText(/run telemetry/i)).toBeInTheDocument();
     expect(screen.getByText(/current mood/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/theme/i)).toBeInTheDocument();
+    expect(screen.getByText(/^theme$/i)).toBeInTheDocument();
   });
 
   it('renders top metrics and board telemetry', () => {
@@ -84,22 +84,47 @@ describe('Snake App', () => {
     ).toBeInTheDocument();
   });
 
-  it('starts game and updates status', async () => {
+  it('renders the control deck and keeps run actions interactive', async () => {
     render(<App />);
-    expect(screen.getByText(/status:\s*idle/i)).toBeInTheDocument();
+
+    expect(
+      screen.getByRole('button', { name: /^start run$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^restart run$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', { name: /^fixed$/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', { name: /^dynamic$/i }),
+    ).toBeInTheDocument();
+
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
       vi.advanceTimersByTime(25);
       await Promise.resolve();
     });
 
-    expect(screen.getByText(/status:\s*running/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/^running$/i).length).toBeGreaterThan(0);
+  });
+
+  it('starts game and updates status', async () => {
+    render(<App />);
+    expect(screen.getAllByText(/^idle$/i).length).toBeGreaterThan(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
+      vi.advanceTimersByTime(25);
+      await Promise.resolve();
+    });
+
+    expect(screen.getAllByText(/^running$/i).length).toBeGreaterThan(0);
   });
 
   it('renders score and best score panels', () => {
     render(<App />);
-    expect(screen.getByText(/score:/i)).toBeInTheDocument();
-    expect(screen.getByText(/best:/i)).toBeInTheDocument();
+    expect(screen.getByText(/^score$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^best score$/i)).toBeInTheDocument();
   });
 
   it('renders touch direction controls', () => {
@@ -112,33 +137,32 @@ describe('Snake App', () => {
 
   it('shows mood badge when a magic word is eaten', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
 
     await act(async () => {
       vi.advanceTimersByTime(40);
       await Promise.resolve();
     });
 
-    expect(screen.getByText(/mood:/i)).toBeInTheDocument();
-    expect(screen.getByText(/moonlit night|night/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/moonlit night/i).length).toBeGreaterThan(0);
   });
 
   it('auto clears mood after 10 seconds', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /^start$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
 
     await act(async () => {
       vi.advanceTimersByTime(40);
       await Promise.resolve();
     });
 
-    expect(screen.getByText(/mood:/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/moonlit night/i).length).toBeGreaterThan(0);
 
     await act(async () => {
       vi.advanceTimersByTime(10100);
       await Promise.resolve();
     });
 
-    expect(screen.queryByText(/mood:/i)).not.toBeInTheDocument();
+    expect(screen.queryAllByText(/moonlit night/i)).toHaveLength(0);
   });
 });
