@@ -33,3 +33,17 @@ This starts:
 - `VITE_API_BASE_URL`:
   - keep empty for same-origin proxy mode in local dev
   - set it in deployment when frontend and backend are on different origins
+
+## Magic Word Mood Metadata
+
+- Magic words:
+  - `夜 -> night`
+  - `风 -> storm`
+  - `梦 -> dream`
+- Mood duration on frontend is 10 seconds (`moodExpiresAt` epoch ms).
+- `/api/events/word-eaten` accepts optional `mood` and `moodExpiresAt`.
+- The backend stores mood in:
+  - `word_events.mood`, `word_events.mood_expires_at`
+  - `poem_lines.mood`
+  - `images.mood`
+- SSE events `line_generated` and `image_generated` include `mood` for UI tags.
