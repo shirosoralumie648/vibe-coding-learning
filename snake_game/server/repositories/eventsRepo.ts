@@ -1,10 +1,13 @@
 import type Database from 'better-sqlite3';
+import type { MoodType } from '../types';
 
 interface AddWordEventInput {
   runId: string;
   word: string;
   index: number;
   score: number;
+  mood?: MoodType | null;
+  moodExpiresAt?: number | null;
 }
 
 export interface WordEventRecord {
@@ -13,6 +16,8 @@ export interface WordEventRecord {
   word: string;
   idx: number;
   score: number;
+  mood: MoodType | null;
+  mood_expires_at: number | null;
   created_at: number;
 }
 
@@ -24,10 +29,15 @@ export function initWordEventsSchema(db: Database.Database): void {
       word TEXT NOT NULL,
       idx INTEGER NOT NULL,
       score INTEGER NOT NULL,
+      mood TEXT,
+      mood_expires_at INTEGER,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
   `);
+
+  ensureColumn(db, 'word_events', 'mood', 'TEXT');
+  ensureColumn(db, 'word_events', 'mood_expires_at', 'INTEGER');
 }
 
 export function addWordEvent(
@@ -37,8 +47,11 @@ export function addWordEvent(
   const result = db
     .prepare(
       `
-      INSERT INTO word_events (run_id, word, idx, score, created_at)
-      VALUES (@run_id, @word, @idx, @score, @created_at)
+      INSERT INTO word_events (
+        run_id, word, idx, score, mood, mood_expires_at, created_at
+      ) VALUES (
+        @run_id, @word, @idx, @score, @mood, @mood_expires_at, @created_at
+      )
     `,
     )
     .run({
@@ -46,6 +59,8 @@ export function addWordEvent(
       word: input.word,
       idx: input.index,
       score: input.score,
+      mood: input.mood ?? null,
+      mood_expires_at: input.moodExpiresAt ?? null,
       created_at: Date.now(),
     });
 
@@ -86,4 +101,19 @@ export function listWordEventsByRun(
     `,
     )
     .all(runId) as WordEventRecord[];
+}
+
+function ensureColumn(
+  db: Database.Database,
+  table: string,
+  column: string,
+  sqlType: string,
+): void {
+  const rows = db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all() as Array<{ name: string }>;
+  if (rows.some((row) => row.name === column)) {
+    return;
+  }
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${sqlType};`);
 }

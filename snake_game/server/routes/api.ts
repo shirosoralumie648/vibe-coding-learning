@@ -30,11 +30,15 @@ const createRunSchema = z.object({
   languageMode: z.literal('mixed').default('mixed'),
 });
 
+const moodSchema = z.enum(['night', 'storm', 'dream']);
+
 const wordEatenSchema = z.object({
   runId: z.string().min(8),
   word: z.string().min(1).max(60),
   index: z.number().int().min(1),
   score: z.number().int().min(0),
+  mood: moodSchema.nullish(),
+  moodExpiresAt: z.number().int().positive().nullish(),
 });
 
 const finishRunSchema = z.object({
@@ -89,6 +93,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         id: line.id,
         eventIndex: line.event_idx,
         lineText: line.line_text,
+        mood: line.mood,
         createdAt: line.created_at,
       });
     }
@@ -100,6 +105,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         toEventIndex: image.to_event_idx,
         imageUrl: image.image_url,
         prompt: image.prompt,
+        mood: image.mood,
         createdAt: image.created_at,
       });
     }
@@ -140,6 +146,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           theme: run.theme,
           currentWord: payload.word,
           recentWords,
+          mood: payload.mood,
         });
 
         const lineText = await withRetry(
@@ -150,12 +157,14 @@ export function createApiRouter(deps: ApiDeps): Router {
           runId: payload.runId,
           eventIndex: payload.index,
           lineText,
+          mood: payload.mood,
         });
 
         deps.sse.publish(payload.runId, 'line_generated', {
           id: lineId,
           eventIndex: payload.index,
           lineText,
+          mood: payload.mood ?? null,
           createdAt: Date.now(),
         });
       } catch (error) {
@@ -175,6 +184,7 @@ export function createApiRouter(deps: ApiDeps): Router {
         const imagePrompt = buildImagePrompt({
           theme: run.theme,
           recentWords: latest,
+          mood: payload.mood,
         });
 
         const imageUrl = await withRetry(
@@ -187,6 +197,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           toEventIndex: payload.index,
           imageUrl,
           prompt: imagePrompt,
+          mood: payload.mood,
         });
 
         deps.sse.publish(payload.runId, 'image_generated', {
@@ -195,6 +206,7 @@ export function createApiRouter(deps: ApiDeps): Router {
           toEventIndex: payload.index,
           imageUrl,
           prompt: imagePrompt,
+          mood: payload.mood ?? null,
           createdAt: Date.now(),
         });
       } catch (error) {

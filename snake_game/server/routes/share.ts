@@ -3,6 +3,13 @@ import { Router } from 'express';
 import { listImagesByRun } from '../repositories/imagesRepo';
 import { listPoemLinesByRun } from '../repositories/poemRepo';
 import { getRunByShareId } from '../repositories/runsRepo';
+import type { MoodType } from '../types';
+
+const MOOD_LABELS: Record<MoodType, string> = {
+  night: 'Moonlit Night',
+  storm: 'Electric Storm',
+  dream: 'Surreal Dream',
+};
 
 export function createShareRouter(db: Database.Database): Router {
   const router = Router();
@@ -20,14 +27,20 @@ export function createShareRouter(db: Database.Database): Router {
     const images = listImagesByRun(db, run.id);
 
     const poemHtml = lines
-      .map((line) => `<li>${escapeHtml(line.line_text)}</li>`)
+      .map(
+        (line) =>
+          `<li>${escapeHtml(line.line_text)}${renderMoodTag(line.mood)}</li>`,
+      )
       .join('');
     const imageHtml = images
       .map(
         (image) => `
           <figure class="card">
             <img src="${escapeAttribute(image.image_url)}" alt="AI art ${image.to_event_idx}" />
-            <figcaption>Words ${image.from_event_idx}-${image.to_event_idx}</figcaption>
+            <figcaption>
+              Words ${image.from_event_idx}-${image.to_event_idx}
+              ${renderMoodTag(image.mood)}
+            </figcaption>
           </figure>
         `,
       )
@@ -51,6 +64,16 @@ export function createShareRouter(db: Database.Database): Router {
             .card img { width: 100%; display: block; }
             .card figcaption { padding: 8px 10px; font-size: 13px; color: #55657d; }
             .meta { color: #5b6c86; }
+            .mood-tag {
+              display: inline-block;
+              margin-left: 8px;
+              padding: 2px 8px;
+              border-radius: 999px;
+              font-size: 11px;
+              font-weight: 700;
+              color: #fff;
+              background: linear-gradient(90deg, #2f66f1, #7452c5);
+            }
           </style>
         </head>
         <body>
@@ -88,4 +111,15 @@ function escapeHtml(input: string): string {
 
 function escapeAttribute(input: string): string {
   return escapeHtml(input);
+}
+
+function renderMoodTag(mood: string | null): string {
+  if (!mood) {
+    return '';
+  }
+  if (!Object.hasOwn(MOOD_LABELS, mood)) {
+    return '';
+  }
+  const label = MOOD_LABELS[mood as MoodType];
+  return `<span class="mood-tag">${escapeHtml(label)}</span>`;
 }

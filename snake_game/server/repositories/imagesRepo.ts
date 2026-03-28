@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { ImageRecord } from '../types';
+import type { ImageRecord, MoodType } from '../types';
 
 interface AddImageInput {
   runId: string;
@@ -7,6 +7,7 @@ interface AddImageInput {
   toEventIndex: number;
   imageUrl: string;
   prompt: string;
+  mood?: MoodType | null;
 }
 
 export function initImagesSchema(db: Database.Database): void {
@@ -18,10 +19,13 @@ export function initImagesSchema(db: Database.Database): void {
       to_event_idx INTEGER NOT NULL,
       image_url TEXT NOT NULL,
       prompt TEXT NOT NULL,
+      mood TEXT,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (run_id) REFERENCES runs(id)
     );
   `);
+
+  ensureColumn(db, 'images', 'mood', 'TEXT');
 }
 
 export function addImage(
@@ -32,9 +36,9 @@ export function addImage(
     .prepare(
       `
       INSERT INTO images (
-        run_id, from_event_idx, to_event_idx, image_url, prompt, created_at
+        run_id, from_event_idx, to_event_idx, image_url, prompt, mood, created_at
       ) VALUES (
-        @run_id, @from_event_idx, @to_event_idx, @image_url, @prompt, @created_at
+        @run_id, @from_event_idx, @to_event_idx, @image_url, @prompt, @mood, @created_at
       )
     `,
     )
@@ -44,6 +48,7 @@ export function addImage(
       to_event_idx: input.toEventIndex,
       image_url: input.imageUrl,
       prompt: input.prompt,
+      mood: input.mood ?? null,
       created_at: Date.now(),
     });
 
@@ -64,4 +69,19 @@ export function listImagesByRun(
     `,
     )
     .all(runId) as ImageRecord[];
+}
+
+function ensureColumn(
+  db: Database.Database,
+  table: string,
+  column: string,
+  sqlType: string,
+): void {
+  const rows = db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all() as Array<{ name: string }>;
+  if (rows.some((row) => row.name === column)) {
+    return;
+  }
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${sqlType};`);
 }

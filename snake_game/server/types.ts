@@ -1,4 +1,5 @@
 export type LanguageMode = 'mixed';
+export type MoodType = 'night' | 'storm' | 'dream';
 
 export interface CreateRunPayload {
   theme: string;
@@ -10,6 +11,8 @@ export interface WordEatenPayload {
   word: string;
   index: number;
   score: number;
+  mood?: MoodType | null;
+  moodExpiresAt?: number | null;
 }
 
 export interface FinishRunPayload {
@@ -21,6 +24,7 @@ export interface PoemLineRecord {
   run_id: string;
   event_idx: number;
   line_text: string;
+  mood: MoodType | null;
   created_at: number;
 }
 
@@ -31,5 +35,6 @@ export interface ImageRecord {
   to_event_idx: number;
   image_url: string;
   prompt: string;
+  mood: MoodType | null;
   created_at: number;
 }
