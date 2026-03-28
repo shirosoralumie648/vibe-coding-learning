@@ -71,6 +71,19 @@ describe('Snake App', () => {
     expect(screen.getByLabelText(/theme/i)).toBeInTheDocument();
   });
 
+  it('renders top metrics and board telemetry', () => {
+    render(<App />);
+
+    expect(screen.getByText(/^score$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^best score$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^run status$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^current mood$/i)).toBeInTheDocument();
+    expect(screen.getByText(/target word/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/use arrow keys or the control deck to steer/i),
+    ).toBeInTheDocument();
+  });
+
   it('starts game and updates status', async () => {
     render(<App />);
     expect(screen.getByText(/status:\s*idle/i)).toBeInTheDocument();

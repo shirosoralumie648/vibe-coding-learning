@@ -1,6 +1,8 @@
 import { Card } from '@douyinfe/semi-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DashboardMetrics } from './dashboard/DashboardMetrics';
 import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
+import { GameBoardCard } from './dashboard/GameBoardCard';
 import { pickWord } from './data/wordPool';
 import {
   advanceGame,
@@ -374,19 +376,26 @@ export default function App() {
           </div>
         </header>
 
+        <DashboardMetrics
+          score={gameState.score}
+          bestScore={gameState.bestScore}
+          statusText={statusText}
+          activeMoodLabel={activeMoodPreset?.label ?? null}
+          remainingSeconds={Math.ceil(remainingMs / 1000)}
+          runId={runId}
+        />
+
         <section className="dashboard-main">
-          <Card className="board-card" title="Board">
-            <div className="board-wrap">
-              <MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />
-              <canvas
-                ref={canvasRef}
-                width={BOARD_SIZE}
-                height={BOARD_SIZE}
-                className="game-board"
-                aria-label="Snake game board"
-              />
-            </div>
-          </Card>
+          <GameBoardCard
+            canvasRef={canvasRef}
+            boardSize={BOARD_SIZE}
+            theme={theme}
+            statusText={statusText}
+            currentWord={currentWord}
+            activeMoodLabel={activeMoodPreset?.label ?? null}
+            remainingSeconds={Math.ceil(remainingMs / 1000)}
+            overlay={<MoodVfxLayer mood={activeMood} remainingMs={remainingMs} />}
+          />
 
           <Card className="control-card" title="Control deck">
             <label className="field-label" htmlFor="theme">
@@ -406,12 +415,11 @@ export default function App() {
               ))}
             </select>
 
-            <p className="metric-inline">Current mood</p>
+            <p className="metric-inline">Mood monitor</p>
 
             <p className="status">Status: {statusText}</p>
             <p className="score">Score: {gameState.score}</p>
             <p className="score">Best: {gameState.bestScore}</p>
-            <p className="target-word">Target Word: {currentWord}</p>
             {activeMoodPreset ? (
               <p className="mood-badge">
                 Mood: {activeMoodPreset.label} ({Math.ceil(remainingMs / 1000)}
