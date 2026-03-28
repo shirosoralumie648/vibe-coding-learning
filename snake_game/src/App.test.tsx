@@ -3,6 +3,13 @@ import { vi } from 'vitest';
 import App from './App';
 
 const wordPoolState = vi.hoisted(() => ({ index: 0 }));
+const engineState = vi.hoisted(() => ({
+  advanceImpl: (state: any) => ({
+    ...state,
+    score: state.score + 1,
+    bestScore: Math.max(state.bestScore, state.score + 1),
+  }),
+}));
 const sseState = vi.hoisted(() => ({
   emit: (
     _runId: string,
@@ -57,17 +64,18 @@ vi.mock('./game/engine', () => ({
   })),
   requestDirection: vi.fn((state) => state),
   getTickIntervalMs: vi.fn(() => 20),
-  advanceGame: vi.fn((state) => ({
-    ...state,
-    score: state.score + 1,
-    bestScore: Math.max(state.bestScore, state.score + 1),
-  })),
+  advanceGame: vi.fn((state) => engineState.advanceImpl(state)),
 }));
 
 describe('Snake App', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     wordPoolState.index = 0;
+    engineState.advanceImpl = (state: any) => ({
+      ...state,
+      score: state.score + 1,
+      bestScore: Math.max(state.bestScore, state.score + 1),
+    });
     sseState.emit = (
       _runId: string,
       _handlers: {
@@ -195,6 +203,34 @@ describe('Snake App', () => {
     expect(screen.getByText(/moon above the dashboard/i)).toBeInTheDocument();
     expect(screen.getByAltText(/ai art 3/i)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(/stream disconnected/i);
+  });
+
+  it('renders a share run card after the run finishes', async () => {
+    engineState.advanceImpl = (state: any) => ({
+      ...state,
+      status: 'gameover',
+      score: 4,
+      bestScore: 4,
+    });
+
+    render(<App />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^start run$/i }));
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(25);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/share run/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /\/share\/share-1/i })).toHaveAttribute(
+      'href',
+      '/share/share-1',
+    );
   });
 
   it('shows mood badge when a magic word is eaten', async () => {

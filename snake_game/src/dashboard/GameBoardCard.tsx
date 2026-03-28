@@ -1,8 +1,8 @@
 import { Card, Tag } from '@douyinfe/semi-ui';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 type GameBoardCardProps = {
-  canvasRef: RefObject<HTMLCanvasElement | null>;
+  canvasRef: Ref<HTMLCanvasElement>;
   boardSize: number;
   theme: string;
   statusText: string;

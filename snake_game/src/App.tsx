@@ -1,4 +1,3 @@
-import { Card } from '@douyinfe/semi-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DashboardMetrics } from './dashboard/DashboardMetrics';
 import { THEME_OPTIONS, getStatusText } from './dashboard/dashboardConfig';
